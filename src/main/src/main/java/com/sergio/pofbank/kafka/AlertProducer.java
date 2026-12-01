@@ -6,6 +6,7 @@ import com.sergio.pofbank.model.Rule;
 import io.quarkus.kafka.client.serialization.ObjectMapperSerde;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.streams.StreamsBuilder;
 import org.apache.kafka.streams.Topology;
@@ -22,10 +23,13 @@ import org.apache.kafka.streams.state.ValueAndTimestamp;
 import java.time.Instant;
 
 @ApplicationScoped
+@Slf4j
 public class AlertProducer {
 
     @Produces
     public Topology buildTopology() {
+        log.info("Creating topology...");
+
         StreamsBuilder builder = new StreamsBuilder();
 
         ObjectMapperSerde<Quote> quoteSerde = new ObjectMapperSerde<>(Quote.class);
@@ -53,7 +57,7 @@ public class AlertProducer {
                         try (KeyValueIterator<String, ValueAndTimestamp<Rule>> it = ruleStore.all()) {
                             while (it.hasNext()) {
                                 Rule rule = it.next().value.value();
-                                if (rule.getIsin().equals(quote.getIsin()) && rule.getCountry() == quote.getCountry()) {
+                                if (rule.getIsin().equals(quote.getIsin()) && rule.getCountry() == quote.getCountry() && rule.getLowValue() <= quote.getPrice() && rule.getHighValue() >= quote.getPrice()) {
                                     ctx.forward(record.withKey(quote.getIsin())
                                             .withValue(Alert.builder()
                                                     .isin(quote.getIsin())
@@ -72,6 +76,8 @@ public class AlertProducer {
                     }
                 })
                 .to("alert-topic", Produced.with(Serdes.String(), alertSerde));
+
+        log.info("Topology created");
 
         return builder.build();
     }
